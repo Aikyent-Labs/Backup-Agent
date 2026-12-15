@@ -134,8 +134,19 @@ public static class JobExecutor
         var virtualFiles = databasePlans.Where(p => p.Workload is not null)
             .SelectMany(p => p.Databases.Select(db => (p.Source.Path, p.Workload!.FileNameFor(db))))
             .ToList();
+        // Backup security: fingerprints of risky files + signs of in-place encryption go into the file list.
+        var inspector = spec.Paths.ManifestPath is null ? null : Security.FileSecurityInspector.Create(spec.Security, spec.Paths.CacheDirectory);
         var scan = SourceScanner.Scan(fileSources, spec.Paths.ManifestPath, spec.Budget.MaxManifestEntries,
-            (files, bytes) => reporter.Progress(new JobProgress { FilesTotal = files, BytesTotal = bytes }), ct, virtualFiles);
+            (files, bytes) => reporter.Progress(new JobProgress { FilesTotal = files, BytesTotal = bytes }), ct, virtualFiles, inspector);
+        if (inspector is not null)
+        {
+            inspector.SaveCache();
+            reporter.Log("info", $"Security check: {inspector.Hashed} file(s) fingerprinted, {inspector.Checked} checked for encryption, {inspector.FromCache} unchanged.");
+            if (inspector.EncryptedFound > 0)
+            {
+                reporter.Log("warning", $"Security check: {inspector.EncryptedFound} file(s) look encrypted (wrong file header, random content).");
+            }
+        }
         reporter.Progress(new JobProgress { FilesTotal = scan.Files, BytesTotal = scan.Bytes, Errors = scan.Errors }, scannerDurationMs: scan.DurationMs);
 
         var present = fileSources.Where(s => !scan.MissingSources.Contains(s.Path)).ToList();
@@ -465,6 +476,18 @@ public static class JobExecutor
             return Failed(BackupReasonCodes.RestorePathUnsafe, ex.Message);
         }
 
+        // Backup security: never bring back a file the server marked infected (the server already left
+        // it out; this is the second lock), and quarantine restores only go to a separate folder.
+        if (Security.RestoreSecurity.FindBlocked(plan.Items, restore.SkipPaths) is { } blocked)
+        {
+            return Failed(BackupReasonCodes.RestorePathUnsafe, $"The restore would bring back an infected file ({blocked}). Choose the files again or a clean backup.");
+        }
+
+        if (restore.Quarantine && (restore.TargetKind != RestoreTargetKinds.Alternate || loadsDatabase))
+        {
+            return Failed(BackupReasonCodes.RestoreTargetInvalid, "An infected file can only be restored into a quarantine folder.");
+        }
+
         try
         {
             return await RestoreIntoPlanAsync(spec, engine, ctx, reporter, restore, dbRestore, loadsDatabase, snapshotId, sourceRoot, plan, scratchDirectory, ct).ConfigureAwait(false);
@@ -498,6 +521,12 @@ public static class JobExecutor
 
             done++;
             reporter.Progress(new JobProgress { FilesDone = done, FilesTotal = plan.Items.Count, Percent = Math.Round(done * 100.0 / plan.Items.Count, 1) });
+        }
+
+        if (restore.Quarantine)
+        {
+            var marked = plan.Items.Sum(item => Security.RestoreSecurity.MarkUnsafe(item is null ? plan.TargetDirectory : Path.Combine(plan.TargetDirectory, item)));
+            reporter.Log("warning", $"Quarantine restore: {marked} file(s) marked as unsafe. Do not open them outside an isolated machine.");
         }
 
         // ---- VERIFYING: every selected item exists, nothing links outside the target.

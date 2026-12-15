@@ -74,6 +74,8 @@ public sealed class WorkerJobSpec
     [JsonPropertyName("policyVersionId")] public string? PolicyVersionId { get; init; }
     /// <summary>Full backup: re-read and re-check every file instead of trusting the change cache.</summary>
     [JsonPropertyName("fullScan")] public bool FullScan { get; init; }
+    /// <summary>Backup security checks while listing files (null = off).</summary>
+    [JsonPropertyName("security")] public BackupSecurityPolicy? Security { get; init; }
 
     // verify / restore
     [JsonPropertyName("engineSnapshotId")] public string? EngineSnapshotId { get; init; }

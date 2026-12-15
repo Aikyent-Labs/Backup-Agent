@@ -12,6 +12,7 @@ using CloudOrc.Backup.Agent.Health;
 using CloudOrc.Backup.Agent.Identity;
 using CloudOrc.Backup.Agent.LocalStatus;
 using CloudOrc.Backup.Agent.Platform;
+using CloudOrc.Backup.Agent.Quarantine;
 using CloudOrc.Backup.Agent.ResourceGovernor;
 using CloudOrc.Backup.Agent.Services;
 using CloudOrc.Backup.Agent.Startup;
@@ -217,6 +218,13 @@ if (backendOptions.Enabled)
         builder.Services.AddSingleton<ITypedCommandHandler, RestoreExecuteHandler>();
         builder.Services.AddSingleton<ITypedCommandHandler, DiscoveryBrowseHandler>();
         builder.Services.AddSingleton<ITypedCommandHandler, DatabaseDiscoverHandler>();
+
+        // ---- Backup security: quarantine folders (delete date marker, cleanup every 6 hours, delete now).
+        builder.Services.AddSingleton(_ => new QuarantineFolders(QuarantineFolders.DefaultRoot));
+        builder.Services.AddSingleton<QuarantineCleanupService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<QuarantineCleanupService>());
+        builder.Services.AddSingleton<ITypedCommandHandler, QuarantineUpdateHandler>();
+        builder.Services.AddSingleton<ITypedCommandHandler, QuarantineDeleteHandler>();
     }
 
     builder.Services.AddHostedService(sp => new BackendConnectionService(

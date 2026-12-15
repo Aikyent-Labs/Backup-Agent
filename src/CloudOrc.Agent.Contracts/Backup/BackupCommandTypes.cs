@@ -54,10 +54,16 @@ public static class BackupCommandTypes
     /// <summary>Tests a database connection and lists its databases (portal database picker). Read-only.</summary>
     public const string DatabaseDiscover = "database.discover";
 
+    /// <summary>Writes the marker file (delete date or "keep") into one quarantine folder.</summary>
+    public const string QuarantineUpdate = "backup.quarantine.update";
+
+    /// <summary>Deletes one quarantine folder now (admin "Delete now").</summary>
+    public const string QuarantineDelete = "backup.quarantine.delete";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         PolicyApply, PolicyRemove, Run, Cancel, Verify, Maintenance, RestoreExecute, AgentUpdate, AgentCredentialRenew, AgentCertificateRenew,
-        DiscoveryBrowse, InventoryRefresh, DatabaseDiscover
+        DiscoveryBrowse, InventoryRefresh, DatabaseDiscover, QuarantineUpdate, QuarantineDelete
     };
 
     public static bool IsTyped(string? commandType) => commandType is not null && All.Contains(commandType);
@@ -82,6 +88,12 @@ public static class AgentCapabilities
 
     /// <summary>Monthly schedules, hourly schedules limited to days / hours, and "first backup of the day is full".</summary>
     public const string BackupSchedulesV2 = "backup.schedules.v2";
+
+    /// <summary>Backup security: policy "security" block (file fingerprints, encryption signs) and restore skipPaths / quarantine.</summary>
+    public const string BackupSecurityV1 = "backup.security.v1";
+
+    /// <summary>Quarantine folders: marker file with the delete date, cleanup every few hours, delete now (backup.quarantine.*).</summary>
+    public const string BackupQuarantineV1 = "backup.quarantine.v1";
 
     /// <summary>Can back up PostgreSQL databases (pg_dump found on this machine).</summary>
     public const string PostgreSqlV1 = "workload.postgresql.v1";

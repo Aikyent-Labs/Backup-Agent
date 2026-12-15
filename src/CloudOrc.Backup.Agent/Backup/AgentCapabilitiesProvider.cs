@@ -36,6 +36,8 @@ public sealed class AgentCapabilitiesProvider : IAgentCapabilitiesProvider
             // discovery.browse and database.discover are registered with the backup handlers.
             caps.Add(AgentCapabilities.DiscoveryV1);
             caps.Add(AgentCapabilities.DatabaseDiscoverV1);
+            // backup.quarantine.* handlers and the cleanup service are registered with the backup handlers.
+            caps.Add(AgentCapabilities.BackupQuarantineV1);
         }
 
         EngineVersions = ReadEngineVersions(paths.EngineDirectory);
@@ -43,6 +45,7 @@ public sealed class AgentCapabilitiesProvider : IAgentCapabilitiesProvider
         {
             caps.Add(AgentCapabilities.BackupV1);
             caps.Add(AgentCapabilities.RestoreV1);
+            caps.Add(AgentCapabilities.BackupSecurityV1);
         }
 
         if (options.Value.Enabled && caps.Contains(AgentCapabilities.BackupV1) && Shared.PostgresLocator.FindNewest() is not null)

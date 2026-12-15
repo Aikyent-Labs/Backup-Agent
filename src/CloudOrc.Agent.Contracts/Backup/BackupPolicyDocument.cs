@@ -86,6 +86,42 @@ public sealed class BackupPolicyDocument
     /// <summary>Maximum automatic attempts for one scheduled run before FAILED/RETRIES_EXHAUSTED.</summary>
     [JsonPropertyName("maxAttempts")]
     public int MaxAttempts { get; init; } = 3;
+
+    /// <summary>
+    /// Backup security (sent only to agents advertising "backup.security.v1"): fingerprints of risky
+    /// files and signs of encryption, written into the file list for the server's malware / ransomware
+    /// checks. Null = off.
+    /// </summary>
+    [JsonPropertyName("security")]
+    public BackupSecurityPolicy? Security { get; init; }
+}
+
+/// <summary>
+/// What the agent checks while it lists the files of a backup (security phase 2). Work is bounded:
+/// only new or changed files are read (a small local cache remembers the rest), with per-file and
+/// per-run byte limits, so a backup is never held up by the checks.
+/// </summary>
+public sealed class BackupSecurityPolicy
+{
+    /// <summary>SHA-256 of files with these extensions (lower case, no dot), e.g. docm, pdf, zip.</summary>
+    [JsonPropertyName("hashExtensions")]
+    public IReadOnlyList<string> HashExtensions { get; init; } = [];
+
+    /// <summary>Files larger than this are not hashed.</summary>
+    [JsonPropertyName("hashMaxFileBytes")]
+    public long HashMaxFileBytes { get; init; } = 50L * 1024 * 1024;
+
+    /// <summary>At most this many bytes are read for hashing per backup (the rest waits for the next one).</summary>
+    [JsonPropertyName("hashMaxBytesPerRun")]
+    public long HashMaxBytesPerRun { get; init; } = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>Look for files that were encrypted in place (wrong file header + random-looking content).</summary>
+    [JsonPropertyName("checkEncryption")]
+    public bool CheckEncryption { get; init; } = true;
+
+    /// <summary>At most this many changed files are checked for encryption per backup.</summary>
+    [JsonPropertyName("encryptionCheckMaxFiles")]
+    public int EncryptionCheckMaxFiles { get; init; } = 20_000;
 }
 
 public sealed class BackupSource

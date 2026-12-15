@@ -186,6 +186,21 @@ public sealed class RestoreExecuteParameters
 
     [JsonPropertyName("approvedBy")]
     public string? ApprovedBy { get; init; }
+
+    /// <summary>
+    /// Backup security: infected files (relative to <see cref="SourceRoot"/>) the server left out. The
+    /// agent refuses a restore whose selection would still bring one of them back.
+    /// </summary>
+    [JsonPropertyName("skipPaths")]
+    public IReadOnlyList<string> SkipPaths { get; init; } = [];
+
+    /// <summary>
+    /// Backup security: an administrator let an infected file out for investigation. Only an
+    /// "alternate" target is accepted, and every restored file is marked as unsafe (Windows: from the
+    /// internet; Linux/macOS: not executable).
+    /// </summary>
+    [JsonPropertyName("quarantine")]
+    public bool Quarantine { get; init; }
 }
 
 public static class RestoreTargetKinds
@@ -259,4 +274,33 @@ public sealed class DiscoveryBrowseParameters
 
     [JsonPropertyName("maxEntries")]
     public int? MaxEntries { get; init; }
+}
+
+/// <summary>backup.quarantine.update - writes the marker file of one quarantine folder.</summary>
+public sealed class QuarantineUpdateParameters
+{
+    /// <summary>Server id of the quarantine entry (written into the marker, sent back in events).</summary>
+    [JsonPropertyName("itemId")]
+    public string? ItemId { get; init; }
+
+    /// <summary>Absolute path of the folder; must be a direct child of the agent's quarantine folder.</summary>
+    [JsonPropertyName("folder")]
+    public string? Folder { get; init; }
+
+    /// <summary>When the agent deletes the folder; null with <see cref="KeepForever"/> = never by itself.</summary>
+    [JsonPropertyName("expiresAt")]
+    public DateTimeOffset? ExpiresAt { get; init; }
+
+    [JsonPropertyName("keepForever")]
+    public bool KeepForever { get; init; }
+}
+
+/// <summary>backup.quarantine.delete - deletes one quarantine folder now.</summary>
+public sealed class QuarantineDeleteParameters
+{
+    [JsonPropertyName("itemId")]
+    public string? ItemId { get; init; }
+
+    [JsonPropertyName("folder")]
+    public string? Folder { get; init; }
 }

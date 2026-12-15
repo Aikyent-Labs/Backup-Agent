@@ -55,6 +55,11 @@ public static class BackupReasonCodes
     // Restore
     public const string RestoreTargetInvalid = "RESTORE_TARGET_INVALID";
     public const string RestorePathUnsafe = "RESTORE_PATH_UNSAFE";
+
+    // Quarantine folders (backup.quarantine.*)
+    public const string QuarantineFolderMissing = "QUARANTINE_FOLDER_MISSING";
+    public const string QuarantineFolderInvalid = "QUARANTINE_FOLDER_INVALID";
+    public const string QuarantineDeleteFailed = "QUARANTINE_DELETE_FAILED";
     public const string RestoreVerificationFailed = "RESTORE_VERIFICATION_FAILED";
 
     /// <summary>Reason codes after which an automatic retry is reasonable.</summary>

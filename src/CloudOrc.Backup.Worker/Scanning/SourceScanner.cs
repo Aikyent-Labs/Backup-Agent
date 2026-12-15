@@ -26,7 +26,8 @@ public static class SourceScanner
         int maxManifestEntries,
         Action<long, long>? onProgress,
         CancellationToken cancellationToken,
-        IReadOnlyList<(string Root, string Name)>? virtualFiles = null)
+        IReadOnlyList<(string Root, string Name)>? virtualFiles = null,
+        Security.FileSecurityInspector? inspector = null)
     {
         var stopwatch = Stopwatch.StartNew();
         long files = 0, dirs = 0, bytes = 0, errors = 0, entries = 0;
@@ -55,7 +56,8 @@ public static class SourceScanner
                     var info = new FileInfo(root);
                     files++;
                     bytes += info.Length;
-                    Write(source.Path, info.Name, "file", info.Length, info.LastWriteTimeUtc);
+                    Write(source.Path, info.Name, "file", info.Length, info.LastWriteTimeUtc,
+                        inspector?.Inspect(info.FullName, source.Path, info.Name, info.Length, info.LastWriteTimeUtc) ?? default);
                     continue;
                 }
 
@@ -114,7 +116,8 @@ public static class SourceScanner
                             files++;
                             var length = SafeLength(f, ref errors);
                             bytes += length;
-                            Write(source.Path, relative, "file", length, f.LastWriteTimeUtc);
+                            Write(source.Path, relative, "file", length, f.LastWriteTimeUtc,
+                                writer is null ? default : inspector?.Inspect(f.FullName, source.Path, relative, length, f.LastWriteTimeUtc) ?? default);
                             if (files % 5000 == 0)
                             {
                                 onProgress?.Invoke(files, bytes);
@@ -145,7 +148,7 @@ public static class SourceScanner
         onProgress?.Invoke(files, bytes);
         return new ScanResult(files, dirs, bytes, errors, entries, truncated, stopwatch.ElapsedMilliseconds, missing);
 
-        void Write(string rootPath, string relative, string type, long size, DateTime mtime)
+        void Write(string rootPath, string relative, string type, long size, DateTime mtime, Security.FileVerdict verdict = default)
         {
             if (writer is null)
             {
@@ -165,7 +168,9 @@ public static class SourceScanner
                 Path = relative,
                 Type = type,
                 Size = size,
-                ModifiedAt = new DateTimeOffset(DateTime.SpecifyKind(mtime, DateTimeKind.Utc))
+                ModifiedAt = new DateTimeOffset(DateTime.SpecifyKind(mtime, DateTimeKind.Utc)),
+                Sha256 = verdict.Sha256,
+                Encrypted = verdict.Encrypted
             }, global::CloudOrc.Agent.Contracts.Protocol.ProtocolJson.Options));
         }
     }

@@ -422,6 +422,7 @@ public sealed class BackupJobRunner(
             },
             Sources = context.Policy?.Sources ?? [],
             Retention = context.Policy?.Retention,
+            Security = context.Policy?.Security,
             Consistency = context.Policy?.Consistency,
             Verification = context.Policy?.Verification,
             EngineSnapshotId = context.Spec.Verify?.EngineSnapshotId,

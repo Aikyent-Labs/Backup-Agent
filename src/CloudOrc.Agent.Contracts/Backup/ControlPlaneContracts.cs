@@ -304,6 +304,16 @@ public sealed class ManifestEntry
     [JsonPropertyName("type")] public required string Type { get; init; }
     [JsonPropertyName("size")] public long Size { get; init; }
     [JsonPropertyName("mtime")] public DateTimeOffset ModifiedAt { get; init; }
+
+    /// <summary>Backup security: SHA-256 (lower-case hex) of a risky file type; omitted otherwise.</summary>
+    [JsonPropertyName("sha256")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Sha256 { get; init; }
+
+    /// <summary>Backup security: the file looks encrypted in place (wrong header, random content); omitted otherwise.</summary>
+    [JsonPropertyName("enc")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Encrypted { get; init; }
 }
 
 // ---------------------------------------------------------------- Session renewal (§4, §8, §12)
