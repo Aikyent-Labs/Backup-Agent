@@ -31,6 +31,9 @@ public static class ControlPlaneRoutes
     /// <summary>Agent addition: restore job progress/results.</summary>
     public static string RestoreEvents(string restoreJobId) => $"api/v1/backup/restores/{Uri.EscapeDataString(restoreJobId)}/events";
 
+    /// <summary>Agent addition: local copy ("Download to my computer") progress/results.</summary>
+    public static string LocalCopyEvents(string runId) => $"api/v1/backup/local-copies/{Uri.EscapeDataString(runId)}/events";
+
     /// <summary>Agent addition: agent lifecycle events (update results, etc.).</summary>
     public const string AgentEvents = "api/v1/agent/events";
 }
@@ -221,6 +224,11 @@ public static class BackupEventTypes
     public const string RestoreFailed = "restore.failed";
     public const string MaintenanceCompleted = "maintenance.completed";
     public const string VerifyCompleted = "verify.completed";
+    public const string LocalCopyStarted = "localcopy.started";
+    public const string LocalCopyProgress = "localcopy.progress";
+    public const string LocalCopySucceeded = "localcopy.succeeded";
+    public const string LocalCopyFailed = "localcopy.failed";
+    public const string LocalCopyCancelled = "localcopy.cancelled";
 }
 
 public sealed class JobProgress
@@ -279,6 +287,12 @@ public sealed class JobResultSummary
     [JsonPropertyName("restored_files")] public long? RestoredFiles { get; init; }
     [JsonPropertyName("restored_bytes")] public long? RestoredBytes { get; init; }
     [JsonPropertyName("restore_target")] public string? RestoreTarget { get; init; }
+
+    /// <summary>Local copy: files written / left unchanged / removed (mirror) and old dated copies deleted.</summary>
+    [JsonPropertyName("local_files_downloaded")] public long? LocalFilesDownloaded { get; init; }
+    [JsonPropertyName("local_files_removed")] public long? LocalFilesRemoved { get; init; }
+    [JsonPropertyName("local_copies_deleted")] public long? LocalCopiesDeleted { get; init; }
+    [JsonPropertyName("local_free_bytes")] public long? LocalFreeBytes { get; init; }
 }
 
 /// <summary>One engine snapshot per backed-up source root.</summary>

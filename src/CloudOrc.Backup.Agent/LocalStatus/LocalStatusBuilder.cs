@@ -29,7 +29,8 @@ public sealed record LocalStatusInputs(
     DateTimeOffset? LastSuccessAt,
     DateTimeOffset? LastVerifiedAt,
     BackupJobRecord? RunningJob,
-    BackupJobRecord? LastFailedJob);
+    BackupJobRecord? LastFailedJob,
+    BackupJobRecord? LastLocalCopy = null);
 
 /// <summary>
 /// Builds the §4 local status: exactly the four screens' worth of information and nothing else -
@@ -97,6 +98,9 @@ public static class LocalStatusBuilder
             CanReconnect = canReconnect,
             DiagnosticsId = diagnosticsId,
             ProtectionSummary = i.Enrolled is null ? null : ProtectionSummary(i),
+            LastLocalCopy = i.Enrolled is null || i.LastLocalCopy is not { } lc
+                ? null
+                : new LocalCopyNotice { JobId = lc.JobId, State = lc.State, EndedAt = lc.EndedAt, ReasonCode = lc.ReasonCode },
             PortalUrl = portal is not null && Uri.TryCreate(portal, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? portal : null
         };
     }
@@ -108,6 +112,7 @@ public static class LocalStatusBuilder
             var label = running.Kind switch
             {
                 BackupJobKinds.Restore => "Restore in progress",
+                BackupJobKinds.LocalCopy => "Downloading the server backup to this computer",
                 BackupJobKinds.Verify => "Verifying backup",
                 BackupJobKinds.Maintenance => "Backup maintenance in progress",
                 _ => "Backup in progress"
@@ -117,6 +122,15 @@ public static class LocalStatusBuilder
 
         if (i.PolicyCount == 0)
         {
+            // "Download to my computer" only: this computer receives copies of a server backup.
+            if (i.LastLocalCopy is { } copy)
+            {
+                var at = (copy.EndedAt ?? copy.CreatedAt).ToLocalTime().ToString("dd MMM HH:mm", CultureInfo.CurrentCulture);
+                return copy.State is BackupJobStates.Succeeded or BackupJobStates.Partial
+                    ? $"Download-only - server backup downloaded {at}"
+                    : $"Download-only - last download failed ({at})";
+            }
+
             return "Backup not configured for this device";
         }
 

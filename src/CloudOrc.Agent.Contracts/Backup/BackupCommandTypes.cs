@@ -60,10 +60,16 @@ public static class BackupCommandTypes
     /// <summary>Deletes one quarantine folder now (admin "Delete now").</summary>
     public const string QuarantineDelete = "backup.quarantine.delete";
 
+    /// <summary>
+    /// Downloads a copy of a CloudOrc server's backup (read-only) into a folder on this computer
+    /// ("Download to my computer"). Never writes to the backup; only into the chosen local folder.
+    /// </summary>
+    public const string LocalCopyExecute = "localcopy.execute";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
         PolicyApply, PolicyRemove, Run, Cancel, Verify, Maintenance, RestoreExecute, AgentUpdate, AgentCredentialRenew, AgentCertificateRenew,
-        DiscoveryBrowse, InventoryRefresh, DatabaseDiscover, QuarantineUpdate, QuarantineDelete
+        DiscoveryBrowse, InventoryRefresh, DatabaseDiscover, QuarantineUpdate, QuarantineDelete, LocalCopyExecute
     };
 
     public static bool IsTyped(string? commandType) => commandType is not null && All.Contains(commandType);
@@ -112,6 +118,9 @@ public static class AgentCapabilities
 
     /// <summary>Standalone CloudOrc Backup Agent (not the Server Agent): no script execution.</summary>
     public const string StandaloneBackupAgent = "agent.kind.backup";
+
+    /// <summary>localcopy.execute: downloads a server backup into a local folder (latest copy or dated copies).</summary>
+    public const string LocalCopyV1 = "backup.localcopy.v1";
 }
 
 /// <summary>Version of every backup event/command schema produced by this agent build.</summary>

@@ -82,6 +82,9 @@ public sealed class WorkerJobSpec
     [JsonPropertyName("verifyFilesPercent")] public double? VerifyFilesPercent { get; init; }
     [JsonPropertyName("restore")] public RestoreExecuteParameters? Restore { get; init; }
 
+    // local copy
+    [JsonPropertyName("localCopy")] public LocalCopyParameters? LocalCopy { get; init; }
+
     /// <summary>Sources already snapshotted by an earlier attempt of this job - not re-run.</summary>
     [JsonPropertyName("completedSnapshots")] public IReadOnlyList<SnapshotRef> CompletedSnapshots { get; init; } = [];
 
@@ -190,4 +193,19 @@ public sealed class LocalStatusResponse
     /// <summary>"Protected status summary": e.g. "Protected - last backup 02:14, verified".</summary>
     [JsonPropertyName("protectionSummary")] public string? ProtectionSummary { get; init; }
     [JsonPropertyName("portalUrl")] public string? PortalUrl { get; init; }
+
+    /// <summary>Last finished download of a server backup to this computer (tray notification).</summary>
+    [JsonPropertyName("lastLocalCopy")] public LocalCopyNotice? LastLocalCopy { get; init; }
+}
+
+/// <summary>
+/// The last finished "Download to my computer" job (download-only or not), so the tray can say
+/// "Server backup downloaded / failed" once. No paths, no server names - only the outcome.
+/// </summary>
+public sealed class LocalCopyNotice
+{
+    [JsonPropertyName("jobId")] public required string JobId { get; init; }
+    [JsonPropertyName("state")] public required string State { get; init; }
+    [JsonPropertyName("endedAt")] public DateTimeOffset? EndedAt { get; init; }
+    [JsonPropertyName("reasonCode")] public string? ReasonCode { get; init; }
 }

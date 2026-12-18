@@ -21,6 +21,9 @@ public static class BackupJobStates
     /// <summary>Restore-only stage: engine is writing files to the target.</summary>
     public const string Restoring = "RESTORING";
 
+    /// <summary>Local copy stage: the backup is being downloaded into the local folder.</summary>
+    public const string Downloading = "DOWNLOADING";
+
     /// <summary>Maintenance-only stage: retention/prune/compaction running.</summary>
     public const string Maintaining = "MAINTAINING";
 
@@ -29,7 +32,7 @@ public static class BackupJobStates
 
     /// <summary>States in which the worker process is (or was, before a crash) actively running.</summary>
     public static bool IsActive(string state) =>
-        state is Snapshotting or Scanning or Transferring or Verifying or Restoring or Maintaining;
+        state is Snapshotting or Scanning or Transferring or Verifying or Restoring or Maintaining or Downloading;
 
     public static bool IsRunnable(string state) => state is Queued or Retrying;
 }
@@ -41,6 +44,9 @@ public static class BackupJobKinds
     public const string Verify = "verify";
     public const string Maintenance = "maintenance";
     public const string Restore = "restore";
+
+    /// <summary>Download of a server backup into a local folder ("Download to my computer").</summary>
+    public const string LocalCopy = "localcopy";
 }
 
 /// <summary>

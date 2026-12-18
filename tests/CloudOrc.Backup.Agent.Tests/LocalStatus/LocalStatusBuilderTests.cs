@@ -66,6 +66,24 @@ public class LocalStatusBuilderTests
     }
 
     [Fact]
+    public void LastLocalCopy_IsReportedForTheTray()
+    {
+        var copy = new BackupJobRecord
+        {
+            JobId = "lc-1", Kind = BackupJobKinds.LocalCopy, IdempotencyKey = "k", CorrelationId = "c",
+            State = BackupJobStates.Failed, ReasonCode = BackupReasonCodes.LocalDiskFull, NotBefore = Now, CreatedAt = Now, EndedAt = Now
+        };
+        var status = LocalStatusBuilder.Build(Inputs(Enrolled, connected: true) with { LastLocalCopy = copy });
+        Assert.Equal("lc-1", status.LastLocalCopy!.JobId);
+        Assert.Equal(BackupJobStates.Failed, status.LastLocalCopy.State);
+        Assert.Equal("LOCAL_DISK_FULL", status.LastLocalCopy.ReasonCode);
+        Assert.StartsWith("Download-only - last download failed", status.ProtectionSummary);
+
+        // not activated: nothing about downloads
+        Assert.Null(LocalStatusBuilder.Build(Inputs() with { LastLocalCopy = copy }).LastLocalCopy);
+    }
+
+    [Fact]
     public void RunningJob_IsSummarized()
     {
         var running = new BackupJobRecord

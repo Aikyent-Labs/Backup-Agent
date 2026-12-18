@@ -2,6 +2,7 @@ using System.Diagnostics;
 using CloudOrc.Agent.Contracts.Backup;
 using CloudOrc.Backup.Worker.Consistency;
 using CloudOrc.Backup.Worker.Engines;
+using CloudOrc.Backup.Worker.LocalCopy;
 using CloudOrc.Backup.Worker.Restore;
 using CloudOrc.Backup.Worker.Scanning;
 using CloudOrc.Backup.Worker.Storage;
@@ -70,6 +71,7 @@ public static class JobExecutor
                 BackupJobKinds.Verify => await VerifyAsync(spec, engine, context, reporter, ct).ConfigureAwait(false),
                 BackupJobKinds.Restore => await RestoreAsync(spec, engine, context, reporter, ct).ConfigureAwait(false),
                 BackupJobKinds.Maintenance => await MaintenanceAsync(spec, engine, context, reporter, ct).ConfigureAwait(false),
+                BackupJobKinds.LocalCopy => await LocalCopyAsync(spec, engine, context, reporter, ct).ConfigureAwait(false),
                 _ => Failed(BackupReasonCodes.PolicyInvalid, $"Unknown job kind '{spec.Kind}'.")
             };
         }
@@ -588,6 +590,63 @@ public static class JobExecutor
                 Message = $"Restore finished but {unsafeLinks} link(s) point outside the restore folder - review before use.",
                 Summary = summary
             };
+    }
+
+    // ==================================================================== local copy
+
+    private static async Task<WorkerResult> LocalCopyAsync(WorkerJobSpec spec, IBackupEngine engine, EngineContext ctx, IWorkerReporter reporter, CancellationToken ct)
+    {
+        if (spec.LocalCopy is not { } copy || engine is not KopiaEngine kopia)
+        {
+            return Failed(BackupReasonCodes.LocalTargetInvalid, "Download parameters are incomplete.");
+        }
+
+        reporter.Stage(BackupJobStates.Downloading);
+        var connected = await engine.ConnectAsync(ctx, ct).ConfigureAwait(false);
+        if (!connected.Ok)
+        {
+            return Failed(connected.ReasonCode!, connected.Message!);
+        }
+
+        if (copy.MaxDownloadBytesPerSecond is > 0 && await kopia.SetDownloadThrottleAsync(ctx, copy.MaxDownloadBytesPerSecond.Value, ct).ConfigureAwait(false) is { Ok: false })
+        {
+            reporter.Log("warning", "Could not set the download speed limit; downloading without it.");
+        }
+
+        return await LocalCopyRunner.RunAsync(copy, new KopiaLocalCopySource(kopia, ctx), new LocalCopyCallbacks
+        {
+            Stage = reporter.Stage,
+            Progress = p => reporter.Progress(p),
+            Log = reporter.Log
+        }, FreeBytes, DateTimeOffset.UtcNow, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Free bytes on the volume holding <paramref name="path"/>; null when unknown.</summary>
+    internal static long? FreeBytes(string path)
+    {
+        try
+        {
+            var existing = path;
+            while (!Directory.Exists(existing) && Path.GetDirectoryName(existing) is { } parent)
+            {
+                existing = parent;
+            }
+
+            return new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(existing)! : existing).AvailableFreeSpace;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private sealed class KopiaLocalCopySource(KopiaEngine kopia, EngineContext ctx) : ILocalCopySource
+    {
+        public Task<RestoreOutcome> DownloadAsync(string snapshotId, string? relativePath, string destination, Action<JobProgress>? onProgress, CancellationToken ct) =>
+            kopia.DownloadAsync(ctx, snapshotId, relativePath, destination, onProgress, ct);
+
+        public Task<IReadOnlyList<string>?> ListAsync(string snapshotId, string? relativePath, CancellationToken ct) =>
+            kopia.ListSnapshotEntriesAsync(ctx, snapshotId, relativePath, ct);
     }
 
     // ==================================================================== maintenance

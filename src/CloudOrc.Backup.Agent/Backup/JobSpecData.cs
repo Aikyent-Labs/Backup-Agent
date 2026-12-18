@@ -19,6 +19,7 @@ public sealed class JobSpecData
     [JsonPropertyName("verify")] public VerifyParameters? Verify { get; init; }
     [JsonPropertyName("maintenance")] public MaintenanceParameters? Maintenance { get; init; }
     [JsonPropertyName("restore")] public RestoreExecuteParameters? Restore { get; init; }
+    [JsonPropertyName("localCopy")] public LocalCopyParameters? LocalCopy { get; init; }
 
     public string ToJson() => JsonSerializer.Serialize(this, ProtocolJson.Options);
 

@@ -300,6 +300,137 @@ public sealed partial class KopiaEngine : IBackupEngine
         return new RestoreOutcome(false, failed.ReasonCode, failed.Message);
     }
 
+    // ------------------------------------------------------------------ local copy ("Download to my computer")
+
+    /// <summary>
+    /// Brings <paramref name="destination"/> up to date with one folder of a snapshot: changed and new files
+    /// are written (atomically), files that are already identical (same size and time) are skipped, so a
+    /// repeated or interrupted download only fetches what is missing. Files that are no longer in the
+    /// backup are NOT removed here - see <see cref="ListSnapshotEntriesAsync"/>.
+    /// </summary>
+    public async Task<RestoreOutcome> DownloadAsync(EngineContext ctx, string snapshotId, string? relativePath, string destination, Action<JobProgress>? onProgress, CancellationToken ct)
+    {
+        if (await EnsureCurrentGrantAsync(ctx, ct).ConfigureAwait(false) is { Ok: false } reconnect)
+        {
+            return new RestoreOutcome(false, reconnect.ReasonCode, reconnect.Message);
+        }
+
+        var root = await ResolveRootObjectAsync(ctx, snapshotId, ct).ConfigureAwait(false);
+        if (root is null)
+        {
+            return new RestoreOutcome(false, BackupReasonCodes.RestoreTargetInvalid, "The server backup was not found in the repository.");
+        }
+
+        var source = string.IsNullOrEmpty(relativePath) ? root : $"{root}/{relativePath.Replace('\\', '/').Trim('/')}";
+        var parallel = Math.Max(Math.Max(1, ctx.Budget.Parallelism), ctx.Budget.UploadParallelism);
+        var run = await RunAsync(ctx,
+            ["snapshot", "restore", source, destination, $"--parallel={parallel.ToString(CultureInfo.InvariantCulture)}", "--skip-owners",
+                "--no-overwrite-symlinks", "--overwrite-files", "--overwrite-directories", "--skip-existing", "--write-files-atomically", "--ignore-permission-errors"],
+            ct, onStderr: line =>
+            {
+                if (onProgress is not null && ParseRestoreProgress(line) is { } progress)
+                {
+                    onProgress(progress);
+                }
+            }).ConfigureAwait(false);
+        if (run.ExitCode == 0)
+        {
+            return new RestoreOutcome(true, null, null);
+        }
+
+        if (run.Cancelled)
+        {
+            return new RestoreOutcome(false, BackupReasonCodes.Cancelled, "Cancelled.");
+        }
+
+        var failed = EngineErrorClassifier.FromRun("kopia", "restore", run);
+        return new RestoreOutcome(false, failed.ReasonCode, failed.Message);
+    }
+
+    /// <summary>
+    /// Every entry below one folder of a snapshot, as relative paths with '/' separators; folders end with '/'.
+    /// Null when the listing failed (the caller then removes nothing).
+    /// </summary>
+    public async Task<IReadOnlyList<string>?> ListSnapshotEntriesAsync(EngineContext ctx, string snapshotId, string? relativePath, CancellationToken ct)
+    {
+        if (await EnsureCurrentGrantAsync(ctx, ct).ConfigureAwait(false) is { Ok: false })
+        {
+            return null;
+        }
+
+        var root = await ResolveRootObjectAsync(ctx, snapshotId, ct).ConfigureAwait(false);
+        if (root is null)
+        {
+            return null;
+        }
+
+        var source = string.IsNullOrEmpty(relativePath) ? root : $"{root}/{relativePath.Replace('\\', '/').Trim('/')}";
+        var entries = new List<string>();
+        var unexpected = false;
+        var run = await RunAsync(ctx, ["ls", "-r", source], ct, onStdout: line =>
+        {
+            var entry = ToRelativeListingEntry(source, line);
+            if (entry is null)
+            {
+                unexpected |= line.Trim().Length > 0;
+                return;
+            }
+
+            entries.Add(entry);
+        }, captureStdout: false).ConfigureAwait(false);
+        return run.ExitCode == 0 && !unexpected ? entries : null;
+    }
+
+    /// <summary>
+    /// `kopia ls -r k123/sub` prints every entry with the listed object as prefix ("k123/sub/deep/c.txt",
+    /// folders end with '/'; verified with Kopia 0.23.1). Returns the part below the prefix, or null for a line
+    /// in any other shape - the caller then treats the whole listing as unusable and removes nothing.
+    /// </summary>
+    internal static string? ToRelativeListingEntry(string listedObject, string line)
+    {
+        var entry = line.TrimEnd('\r', '\n');
+        var prefix = listedObject.TrimEnd('/') + "/";
+        return entry.Length > prefix.Length && entry.StartsWith(prefix, StringComparison.Ordinal) ? entry[prefix.Length..] : null;
+    }
+
+    /// <summary>Limits download speed for this job's connection (Kopia repository throttle).</summary>
+    public async Task<EngineOutcome> SetDownloadThrottleAsync(EngineContext ctx, long bytesPerSecond, CancellationToken ct)
+    {
+        var throttle = await RunAsync(ctx,
+            ["repository", "throttle", "set", $"--download-bytes-per-second={bytesPerSecond.ToString(CultureInfo.InvariantCulture)}"], ct).ConfigureAwait(false);
+        return throttle.ExitCode == 0 ? EngineOutcome.Success : EngineErrorClassifier.FromRun("kopia", "throttle", throttle);
+    }
+
+    /// <summary>
+    /// Kopia restore progress, e.g. "Processed 120 (1.2 GB) of 480 (4.5 GB) 12.3 MB/s (26.7%) remaining 5m12s."
+    /// (older builds print "Restored ..." instead of "Processed").
+    /// </summary>
+    internal static JobProgress? ParseRestoreProgress(string line)
+    {
+        var m = RestoreProgressPattern().Match(line);
+        if (!m.Success)
+        {
+            return null;
+        }
+
+        static long? N(string v) => long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n : null;
+        var pct = RestorePercentPattern().Match(line);
+        return new JobProgress
+        {
+            FilesDone = N(m.Groups[1].Value),
+            BytesRead = EngineErrorClassifier.ParseSize(m.Groups[2].Value),
+            FilesTotal = N(m.Groups[3].Value),
+            BytesTotal = EngineErrorClassifier.ParseSize(m.Groups[4].Value),
+            Percent = pct.Success && double.TryParse(pct.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) ? Math.Round(Math.Clamp(p, 0, 100), 1) : null
+        };
+    }
+
+    [GeneratedRegex(@"(?:Processed|Restored)\s+(\d+)\s+\(([^)]+)\)\s+of\s+(\d+)\s+\(([^)]+)\)", RegexOptions.CultureInvariant)]
+    private static partial Regex RestoreProgressPattern();
+
+    [GeneratedRegex(@"\(([\d.]+)%\)", RegexOptions.CultureInvariant)]
+    private static partial Regex RestorePercentPattern();
+
     /// <summary>
     /// "skip-existing" restore: moves every staged file whose target does not exist yet into place
     /// (creating folders as needed) and leaves every existing file untouched. Returns (moved, kept).
@@ -464,7 +595,7 @@ public sealed partial class KopiaEngine : IBackupEngine
     // ------------------------------------------------------------------ helpers
 
     private static Task<EngineRunResult> RunAsync(EngineContext ctx, IReadOnlyList<string> args, CancellationToken ct, Action<string>? onStderr = null, TimeSpan? timeout = null,
-        Func<Stream, CancellationToken, Task>? stdinSource = null)
+        Func<Stream, CancellationToken, Task>? stdinSource = null, Action<string>? onStdout = null, bool captureStdout = true)
     {
         var storage = ctx.Storage();
         var env = new Dictionary<string, string?>(storage.Environment, StringComparer.OrdinalIgnoreCase);
@@ -479,7 +610,7 @@ public sealed partial class KopiaEngine : IBackupEngine
 
         var full = new List<string>(args.Count + 3) { $"--config-file={Path.Combine(ctx.WorkDirectory, "kopia.repository.config")}", "--no-persist-credentials" };
         full.InsertRange(0, args);
-        return EngineProcess.RunAsync(ctx.Engine.Path, full, env, ctx.WorkDirectory, null, onStderr, timeout, ct, stdinSource: stdinSource);
+        return EngineProcess.RunAsync(ctx.Engine.Path, full, env, ctx.WorkDirectory, onStdout, onStderr, timeout, ct, captureStdout, stdinSource);
     }
 
     private async Task<string?> ResolveRootObjectAsync(EngineContext ctx, string snapshotId, CancellationToken ct)

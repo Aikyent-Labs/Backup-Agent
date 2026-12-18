@@ -62,6 +62,19 @@ public static class BackupReasonCodes
     public const string QuarantineDeleteFailed = "QUARANTINE_DELETE_FAILED";
     public const string RestoreVerificationFailed = "RESTORE_VERIFICATION_FAILED";
 
+    // Local copy ("Download to my computer")
+    /// <summary>The local folder's drive does not have room for the download.</summary>
+    public const string LocalDiskFull = "LOCAL_DISK_FULL";
+
+    /// <summary>The chosen local folder is not allowed (system folder, drive root, link, not absolute).</summary>
+    public const string LocalTargetInvalid = "LOCAL_TARGET_INVALID";
+
+    /// <summary>
+    /// Latest copy: most files disappeared from the server backup at once (mass delete, ransomware), so the
+    /// local copy kept them instead of deleting them. The download itself succeeded.
+    /// </summary>
+    public const string LocalMirrorGuard = "LOCAL_MIRROR_GUARD";
+
     /// <summary>Reason codes after which an automatic retry is reasonable.</summary>
     public static bool IsTransient(string? reasonCode) => reasonCode is
         ControlPlaneUnreachable or StorageThrottled or StorageUnavailable or StorageCredentialExpired or

@@ -203,6 +203,95 @@ public sealed class RestoreExecuteParameters
     public bool Quarantine { get; init; }
 }
 
+/// <summary>
+/// localcopy.execute - "Download to my computer": copies a CloudOrc server's backup (read-only) into a
+/// folder on this computer. <see cref="TargetFolder"/> is the copy's own folder (e.g.
+/// D:\CloudOrc Backups\Server 1); the agent writes "Latest" (one copy kept up to date) or one dated
+/// folder per download inside it and never touches anything else there.
+/// </summary>
+public sealed class LocalCopyParameters
+{
+    /// <summary>Backend run id (one per download) - also the job id.</summary>
+    [JsonPropertyName("runId")]
+    public string? RunId { get; init; }
+
+    /// <summary>The setup ("copy") this run belongs to; written into the marker files.</summary>
+    [JsonPropertyName("copyId")]
+    public string? CopyId { get; init; }
+
+    [JsonPropertyName("repositoryId")]
+    public string? RepositoryId { get; init; }
+
+    [JsonPropertyName("engine")]
+    public string? Engine { get; init; }
+
+    /// <summary>What to download: one entry per backed-up folder of the server (1-64).</summary>
+    [JsonPropertyName("items")]
+    public IReadOnlyList<LocalCopyItem> Items { get; init; } = [];
+
+    /// <summary>Absolute local folder of this copy.</summary>
+    [JsonPropertyName("targetFolder")]
+    public string? TargetFolder { get; init; }
+
+    /// <summary>"latest" (one copy, only changes downloaded) or "dated" (a new folder per download).</summary>
+    [JsonPropertyName("mode")]
+    public string Mode { get; init; } = LocalCopyModes.Latest;
+
+    /// <summary>Dated mode: how many dated copies to keep (1-60); older ones are deleted.</summary>
+    [JsonPropertyName("keepCount")]
+    public int KeepCount { get; init; } = 7;
+
+    /// <summary>Latest mode: remove local files that no longer exist in the backup.</summary>
+    [JsonPropertyName("mirrorDeletes")]
+    public bool MirrorDeletes { get; init; } = true;
+
+    /// <summary>Optional download speed limit (bytes/second); null = no limit.</summary>
+    [JsonPropertyName("maxDownloadBytesPerSecond")]
+    public long? MaxDownloadBytesPerSecond { get; init; }
+
+    /// <summary>Size of the backup (sum of the items), for the free-space check before starting.</summary>
+    [JsonPropertyName("estimatedBytes")]
+    public long? EstimatedBytes { get; init; }
+
+    /// <summary>When the server backup was taken - names the dated folder.</summary>
+    [JsonPropertyName("pointTime")]
+    public DateTimeOffset? PointTime { get; init; }
+
+    /// <summary>Shown in the marker file and the tray (e.g. "IN-NOI-VPS-002 - Tally plan").</summary>
+    [JsonPropertyName("label")]
+    public string? Label { get; init; }
+
+    [JsonPropertyName("idempotencyKey")]
+    public string? IdempotencyKey { get; init; }
+}
+
+public sealed class LocalCopyItem
+{
+    [JsonPropertyName("recoveryPointId")]
+    public string? RecoveryPointId { get; init; }
+
+    [JsonPropertyName("engineSnapshotId")]
+    public string? EngineSnapshotId { get; init; }
+
+    /// <summary>The server folder the snapshot was taken of. It is a SERVER path (often Windows), never used on this computer.</summary>
+    [JsonPropertyName("sourceRoot")]
+    public string? SourceRoot { get; init; }
+
+    /// <summary>Folder name of this item inside the copy (e.g. "CloudDrive"); one plain name.</summary>
+    [JsonPropertyName("name")]
+    public string? Name { get; init; }
+
+    /// <summary>Paths relative to <see cref="SourceRoot"/>; empty = the whole folder.</summary>
+    [JsonPropertyName("selection")]
+    public IReadOnlyList<string> Selection { get; init; } = [];
+}
+
+public static class LocalCopyModes
+{
+    public const string Latest = "latest";
+    public const string Dated = "dated";
+}
+
 public static class RestoreTargetKinds
 {
     public const string Original = "original";

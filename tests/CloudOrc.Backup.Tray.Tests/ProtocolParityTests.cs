@@ -51,7 +51,7 @@ public sealed class ProtocolParityTests
                      "\"CloudOrc.Backup.Agent.Status\"", "\"status\"", "\"activate\"", "\"cancel-activation\"", "\"retry\"",
                      "\"NOT_ACTIVATED\"", "\"CONNECTING\"", "\"CONNECTED\"", "\"OFFLINE\"", "\"PROBLEM\"",
                      "\"deviceName\"", "\"agentVersion\"", "\"lastContactAt\"", "\"retryStatus\"", "\"problem\"",
-                     "\"canReconnect\"", "\"diagnosticsId\"", "\"protectionSummary\"", "\"portalUrl\""
+                     "\"canReconnect\"", "\"diagnosticsId\"", "\"protectionSummary\"", "\"portalUrl\"", "\"lastLocalCopy\"", "\"jobId\""
                  })
         {
             Assert.Contains(literal, text);

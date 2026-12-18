@@ -337,3 +337,133 @@ public sealed class RestoreExecuteHandler(BackupJobStore jobs, BackupJobCoordina
         return path.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).All(s => s is not (".." or "."));
     }
 }
+
+/// <summary>
+/// localcopy.execute - "Download to my computer". The backend only sends it for a copy set up by the
+/// customer, with a read-only grant to the server's backup. The agent checks the local folder again
+/// (absolute, not a system folder, not a drive root); the worker checks it once more on disk.
+/// </summary>
+public sealed class LocalCopyExecuteHandler(BackupJobStore jobs, BackupJobCoordinator coordinator, TimeProvider time) : ITypedCommandHandler
+{
+    public string CommandType => BackupCommandTypes.LocalCopyExecute;
+
+    public Task<TypedCommandAcceptance> HandleAsync(TypedCommandContext context, CancellationToken cancellationToken)
+    {
+        var p = context.Parameters<LocalCopyParameters>();
+        var error = Validate(p);
+        if (error is not null)
+        {
+            return Task.FromResult(TypedCommandDispatcher.Rejected(BackupReasonCodes.LocalTargetInvalid, error));
+        }
+
+        var job = VerifyHandler.CreateJob(jobs, context, BackupJobKinds.LocalCopy, p!.RunId!, p.RepositoryId!, p.Engine!,
+            new JobSpecData { LocalCopy = p, Actor = context.Actor }, time);
+        coordinator.Wake();
+        return Task.FromResult(new TypedCommandAcceptance { Accepted = true, JobId = job.JobId, Message = "Download queued." });
+    }
+
+    public const int MaxItems = 64;
+
+    public static string? Validate(LocalCopyParameters? p)
+    {
+        if (p is null || !BackupPolicyValidator.IsSafeId(p.RunId) || !BackupPolicyValidator.IsSafeId(p.CopyId)
+            || !BackupPolicyValidator.IsSafeId(p.RepositoryId) || p.Engine is not BackupEngineNames.Kopia)
+        {
+            return "runId, copyId, repositoryId and engine (kopia) are required.";
+        }
+
+        if (!IsAllowedTargetFolder(p.TargetFolder))
+        {
+            return "targetFolder must be an absolute folder on this computer (not a drive root).";
+        }
+
+        if (p.Mode is not (LocalCopyModes.Latest or LocalCopyModes.Dated))
+        {
+            return "mode must be 'latest' or 'dated'.";
+        }
+
+        if (p.KeepCount is < 1 or > 60)
+        {
+            return "keepCount must be 1-60.";
+        }
+
+        if (p.MaxDownloadBytesPerSecond is not null and < 64 * 1024)
+        {
+            return "maxDownloadBytesPerSecond must be at least 65536 (or empty for no limit).";
+        }
+
+        if (p.EstimatedBytes is < 0)
+        {
+            return "estimatedBytes cannot be negative.";
+        }
+
+        if (p.Items.Count is 0 or > MaxItems)
+        {
+            return $"items must hold 1-{MaxItems} backed-up folders.";
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var selected = 0;
+        foreach (var item in p.Items)
+        {
+            if (!BackupPolicyValidator.IsSafeId(item.RecoveryPointId) || !VerifyHandler.IsEngineSnapshotId(item.EngineSnapshotId))
+            {
+                return "Every item needs recoveryPointId and engineSnapshotId.";
+            }
+
+            // A server path: only shown and recorded, never opened on this computer.
+            if (string.IsNullOrWhiteSpace(item.SourceRoot) || item.SourceRoot.Length > 1024 || item.SourceRoot.Any(char.IsControl))
+            {
+                return "Every item needs its server folder (sourceRoot).";
+            }
+
+            if (!IsSafeFolderName(item.Name) || !names.Add(item.Name!))
+            {
+                return $"Item name '{Trim(item.Name)}' must be a unique plain folder name.";
+            }
+
+            selected += item.Selection.Count;
+            if (selected > 10_000)
+            {
+                return "At most 10000 selected paths per download.";
+            }
+
+            foreach (var path in item.Selection)
+            {
+                if (!RestoreExecuteHandler.IsSafeRelativePath(path))
+                {
+                    return $"Selected path '{Trim(path)}' is not a safe relative path.";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Absolute local path of THIS operating system, and at least one folder below the drive / file system root.</summary>
+    public static bool IsAllowedTargetFolder(string? path)
+    {
+        if (!BackupPolicyValidator.IsAllowedLocalPath(path))
+        {
+            return false;
+        }
+
+        var root = Path.GetPathRoot(path!) ?? "";
+        return path!.Length > root.Length && path[root.Length..].Trim('\\', '/').Length > 0;
+    }
+
+    /// <summary>One folder name that is valid on Windows, Linux and macOS.</summary>
+    public static bool IsSafeFolderName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || name is "." or ".." || name.Any(char.IsControl)
+            || name.IndexOfAny(['<', '>', ':', '"', '/', '\\', '|', '?', '*']) >= 0 || name.EndsWith('.') || name.EndsWith(' ') || name.StartsWith(' '))
+        {
+            return false;
+        }
+
+        var stem = name.Split('.')[0].ToUpperInvariant();
+        return stem is not ("CON" or "PRN" or "AUX" or "NUL") && !(stem.Length == 4 && (stem.StartsWith("COM") || stem.StartsWith("LPT")) && char.IsAsciiDigit(stem[3]));
+    }
+
+    private static string Trim(string? value) => value is null ? "" : value.Length > 60 ? value[..60] : value;
+}

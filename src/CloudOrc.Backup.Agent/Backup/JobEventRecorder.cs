@@ -65,7 +65,12 @@ public sealed class JobEventRecorder(
         _lastProgress[jobId] = now;
         jobs.AppendEvent(jobId, (connection, transaction, job, sequence) =>
             WriteEvent(connection, transaction, job, sequence,
-                job.Kind == BackupJobKinds.Restore ? BackupEventTypes.RestoreProgress : BackupEventTypes.Progress,
+                job.Kind switch
+                {
+                    BackupJobKinds.Restore => BackupEventTypes.RestoreProgress,
+                    BackupJobKinds.LocalCopy => BackupEventTypes.LocalCopyProgress,
+                    _ => BackupEventTypes.Progress
+                },
                 now, stage, null, null, progress, resource, null, terminal: false));
         EventQueued?.Invoke();
         return true;
@@ -113,15 +118,19 @@ public sealed class JobEventRecorder(
             Result = result
         };
 
-        var isRestore = job.Kind == BackupJobKinds.Restore;
         OutboxStore.Insert(connection, transaction, new OutboxItem
         {
             EventId = evt.EventId,
             Kind = terminal ? OutboxKinds.JobEvent : OutboxKinds.JobProgress,
-            Route = isRestore ? ControlPlaneRoutes.RestoreEvents(job.JobId) : ControlPlaneRoutes.JobEvents(job.JobId),
+            Route = job.Kind switch
+            {
+                BackupJobKinds.Restore => ControlPlaneRoutes.RestoreEvents(job.JobId),
+                BackupJobKinds.LocalCopy => ControlPlaneRoutes.LocalCopyEvents(job.JobId),
+                _ => ControlPlaneRoutes.JobEvents(job.JobId)
+            },
             Payload = JsonSerializer.Serialize(evt, BackendApiClient.SnakeCaseJson),
             JobId = job.JobId,
-            IsTerminal = terminal || eventType is BackupEventTypes.Started or BackupEventTypes.StageChanged
+            IsTerminal = terminal || eventType is BackupEventTypes.Started or BackupEventTypes.StageChanged or BackupEventTypes.LocalCopyStarted
         }, now);
     }
 

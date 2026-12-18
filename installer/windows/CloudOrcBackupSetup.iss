@@ -262,11 +262,11 @@ begin
       'This computer is already connected',
       'This computer is already connected to CloudOrc. Leave the token empty to only update the Backup Agent.',
       'To connect it again (for example after it was removed in the portal), paste a new enrollment token ' +
-      'from the CloudOrc portal (Backup > Computers > Add device). The token starts with CLB1.')
+      'from the CloudOrc portal (Backup > Add computer, or Backup > Download to PC). The token starts with CLB1.')
   else
     CodePage := CreateInputQueryPage(wpSelectComponents,
       'Activate this computer',
-      'Paste the enrollment token from the CloudOrc portal (Backup > Computers > Add device).',
+      'Paste the enrollment token from the CloudOrc portal (Backup > Add computer, or Backup > Download to PC).',
       'The token starts with CLB1. You can also leave it empty and activate later from the status icon ' +
       'or with "cloudorc-backup activate <TOKEN>".');
   CodePage.Add('Enrollment token:', False);
@@ -304,7 +304,7 @@ begin
   Result := True;
   if (CodePage <> nil) and (CurPageID = CodePage.ID) and (Trim(CodePage.Values[0]) <> '') and not IsEnrollmentToken(CodePage.Values[0]) then
   begin
-    MsgBox('This is not an enrollment token. Copy the token from the CloudOrc portal (Backup > Computers > Add device); it starts with CLB1. Or leave the field empty to activate later.', mbError, MB_OK);
+    MsgBox('This is not an enrollment token. Copy the token from the CloudOrc portal (Backup > Add computer, or Backup > Download to PC); it starts with CLB1. Or leave the field empty to activate later.', mbError, MB_OK);
     Result := False;
   end;
 end;
@@ -388,7 +388,7 @@ begin
       if not WizardSilent() then
         MsgBox('The CloudOrc Backup Agent is installed and running, but this computer is not activated yet.' + #13#10#13#10 +
           ActivationProblem + #13#10#13#10 +
-          'Create a new enrollment token in the CloudOrc portal (Backup > Computers > Add device) and run, as Administrator:' + #13#10 +
+          'Create a new enrollment token in the CloudOrc portal (Backup > Add computer, or Backup > Download to PC) and run, as Administrator:' + #13#10 +
           '"C:\Program Files\CloudOrc\Backup\bin\cloudorc-backup.exe" activate <TOKEN>', mbInformation, MB_OK);
     end;
   end;

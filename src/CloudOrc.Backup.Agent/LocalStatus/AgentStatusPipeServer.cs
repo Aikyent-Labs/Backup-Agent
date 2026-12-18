@@ -187,7 +187,9 @@ public sealed class AgentStatusPipeServer(
             lastSuccess,
             lastVerified,
             recent.FirstOrDefault(j => BackupJobStates.IsActive(j.State)),
-            recent.Where(j => j.Kind == BackupJobKinds.Backup && j.State == BackupJobStates.Failed).OrderByDescending(j => j.EndedAt).FirstOrDefault()),
+            recent.Where(j => j.Kind == BackupJobKinds.Backup && j.State == BackupJobStates.Failed).OrderByDescending(j => j.EndedAt).FirstOrDefault(),
+            recent.Where(j => j.Kind == BackupJobKinds.LocalCopy && BackupJobStates.IsTerminal(j.State) && j.State != BackupJobStates.Cancelled)
+                .OrderByDescending(j => j.EndedAt).FirstOrDefault()),
             ok, error);
     }
 

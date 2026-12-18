@@ -339,6 +339,14 @@ public sealed class BackupJobRunner(
                     string.IsNullOrEmpty(root) ? [] : [root], null, spec, TimeSpan.Zero);
             }
 
+            case BackupJobKinds.LocalCopy when spec.LocalCopy is { } lc && lc.RepositoryId is not null && lc.Engine is not null:
+            {
+                var root = lc.TargetFolder is null ? null : Path.GetPathRoot(lc.TargetFolder);
+                // A background download: Balanced, governed like every other job (§7).
+                return new RunContext(lc.RepositoryId, lc.Engine, spec.ResourceProfile ?? ResourceProfileNames.Balanced, 0,
+                    string.IsNullOrEmpty(root) ? [] : [root], null, spec, TimeSpan.Zero);
+            }
+
             case BackupJobKinds.Verify when spec.Verify is { } v && v.RepositoryId is not null && v.Engine is not null:
                 return new RunContext(v.RepositoryId, v.Engine, spec.ResourceProfile ?? ResourceProfileNames.Eco, 0, [], null, spec, TimeSpan.Zero);
 
@@ -428,6 +436,7 @@ public sealed class BackupJobRunner(
             EngineSnapshotId = context.Spec.Verify?.EngineSnapshotId,
             VerifyFilesPercent = context.Spec.Verify?.VerifyFilesPercent,
             Restore = context.Spec.Restore,
+            LocalCopy = context.Spec.LocalCopy,
             CompletedSnapshots = ReadCompletedSnapshots(job.JobId),
             MaintenanceFull = context.Spec.Maintenance?.Full ?? true,
             FullScan = DecideFullScan(job, context)
@@ -699,6 +708,7 @@ public sealed class BackupJobRunner(
         var eventType = job.Kind switch
         {
             BackupJobKinds.Restore => BackupEventTypes.RestoreVerified,
+            BackupJobKinds.LocalCopy => BackupEventTypes.LocalCopySucceeded,
             BackupJobKinds.Verify => BackupEventTypes.VerifyCompleted,
             BackupJobKinds.Maintenance => BackupEventTypes.MaintenanceCompleted,
             _ => result.Summary?.VerificationState == VerificationStates.Verified ? BackupEventTypes.Verified : BackupEventTypes.Succeeded
@@ -779,19 +789,32 @@ public sealed class BackupJobRunner(
     private static string InitialRunningState(string kind) => kind switch
     {
         BackupJobKinds.Restore => BackupJobStates.Restoring,
+        BackupJobKinds.LocalCopy => BackupJobStates.Downloading,
         BackupJobKinds.Verify => BackupJobStates.Verifying,
         BackupJobKinds.Maintenance => BackupJobStates.Maintaining,
         _ => BackupJobStates.Snapshotting
     };
 
-    private static string StartedEvent(BackupJobRecord job) =>
-        job.Kind == BackupJobKinds.Restore ? BackupEventTypes.RestoreStarted : BackupEventTypes.Started;
+    private static string StartedEvent(BackupJobRecord job) => job.Kind switch
+    {
+        BackupJobKinds.Restore => BackupEventTypes.RestoreStarted,
+        BackupJobKinds.LocalCopy => BackupEventTypes.LocalCopyStarted,
+        _ => BackupEventTypes.Started
+    };
 
-    private static string FailedEvent(BackupJobRecord job) =>
-        job.Kind == BackupJobKinds.Restore ? BackupEventTypes.RestoreFailed : BackupEventTypes.Failed;
+    private static string FailedEvent(BackupJobRecord job) => job.Kind switch
+    {
+        BackupJobKinds.Restore => BackupEventTypes.RestoreFailed,
+        BackupJobKinds.LocalCopy => BackupEventTypes.LocalCopyFailed,
+        _ => BackupEventTypes.Failed
+    };
 
-    private static string CancelledEvent(BackupJobRecord job) =>
-        job.Kind == BackupJobKinds.Restore ? BackupEventTypes.RestoreFailed : BackupEventTypes.Cancelled;
+    private static string CancelledEvent(BackupJobRecord job) => job.Kind switch
+    {
+        BackupJobKinds.Restore => BackupEventTypes.RestoreFailed,
+        BackupJobKinds.LocalCopy => BackupEventTypes.LocalCopyCancelled,
+        _ => BackupEventTypes.Cancelled
+    };
 
     private void TryDeleteDirectory(string path)
     {

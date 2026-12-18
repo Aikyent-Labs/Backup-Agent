@@ -58,4 +58,14 @@ public sealed class LocalStatusResponse
     [JsonPropertyName("diagnosticsId")] public string DiagnosticsId { get; init; } = string.Empty;
     [JsonPropertyName("protectionSummary")] public string? ProtectionSummary { get; init; }
     [JsonPropertyName("portalUrl")] public string? PortalUrl { get; init; }
+    [JsonPropertyName("lastLocalCopy")] public LocalCopyNotice? LastLocalCopy { get; init; }
+}
+
+/// <summary>Copy of the agent's LocalCopyNotice (last finished "Download to my computer").</summary>
+public sealed class LocalCopyNotice
+{
+    [JsonPropertyName("jobId")] public string JobId { get; init; } = string.Empty;
+    [JsonPropertyName("state")] public string State { get; init; } = string.Empty;
+    [JsonPropertyName("endedAt")] public DateTimeOffset? EndedAt { get; init; }
+    [JsonPropertyName("reasonCode")] public string? ReasonCode { get; init; }
 }

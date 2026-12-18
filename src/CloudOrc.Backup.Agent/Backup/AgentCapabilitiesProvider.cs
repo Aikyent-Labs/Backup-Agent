@@ -46,6 +46,8 @@ public sealed class AgentCapabilitiesProvider : IAgentCapabilitiesProvider
             caps.Add(AgentCapabilities.BackupV1);
             caps.Add(AgentCapabilities.RestoreV1);
             caps.Add(AgentCapabilities.BackupSecurityV1);
+            // localcopy.execute runs in the same worker as restore (read-only download into a local folder).
+            caps.Add(AgentCapabilities.LocalCopyV1);
         }
 
         if (options.Value.Enabled && caps.Contains(AgentCapabilities.BackupV1) && Shared.PostgresLocator.FindNewest() is not null)

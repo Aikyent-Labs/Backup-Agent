@@ -145,6 +145,8 @@ internal sealed class TrayApplicationContext : ApplicationContext
         });
     }
 
+    private readonly LocalCopyNotifier _localCopyNotifier = new();
+
     private void OnStatusResult(PipeCallResult result)
     {
         if (_shutdown.IsCancellationRequested)
@@ -164,6 +166,12 @@ internal sealed class TrayApplicationContext : ApplicationContext
         }
 
         Apply(TrayViewModel.FromResult(result, _reconnectRequested, _lastActivationError));
+
+        // "Download to my computer": one notification per finished download of the server backup.
+        if (_localCopyNotifier.Next(result.Response) is { } notice)
+        {
+            _notifyIcon.ShowBalloonTip(8000, notice.Title, notice.Text, notice.Icon);
+        }
     }
 
     private void Apply(ScreenModel model)
