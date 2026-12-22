@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <!--
+    AikySpace Sync - the small PC agent (desktop / laptop) for AikyDoc / AikySpace folder sync.
+    One binary is the service and the CLI: aikyspace-sync activate, status, diagnostics, version.
+
+    It reuses the Backup Agent core (backend connection, activation, signed typed commands, durable
+    inbox/outbox, local status pipe) by compiling those files in, and registers ONLY the sync feature:
+    no backup worker, engines, scheduler, restore, quarantine or database handlers are started and
+    no backup capability is advertised. Naming (service, data folder, pipes, agentKind) is its own,
+    so it runs next to a Backup Agent on the same PC without touching it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>CloudOrc.Backup.Agent</RootNamespace>
+    <AssemblyName>aikyspace-sync</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Product>AikySpace Sync</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.11" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.11" />
+    <PackageReference Include="System.Diagnostics.PerformanceCounter" Version="10.0.5" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.5" />
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.11" />
+    <PackageReference Include="Serilog.Extensions.Hosting" Version="9.0.0" />
+    <PackageReference Include="Serilog.Settings.Configuration" Version="9.0.0" />
+    <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.1" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CloudOrc.Agent.Contracts\CloudOrc.Agent.Contracts.csproj" />
+  </ItemGroup>
+
+  <!-- Backup Agent core, compiled in. The files below are replaced by this agent's own versions. -->
+  <ItemGroup>
+    <Compile Include="..\CloudOrc.Backup.Agent\**\*.cs"
+             Exclude="..\CloudOrc.Backup.Agent\bin\**;..\CloudOrc.Backup.Agent\obj\**;..\CloudOrc.Backup.Agent\Program.cs;..\CloudOrc.Backup.Agent\Cli\CommandLine.cs;..\CloudOrc.Backup.Agent\Platform\AgentPlatform.cs;..\CloudOrc.Backup.Agent\Platform\AgentIdentityInfo.cs;..\CloudOrc.Backup.Agent\Backup\AgentCapabilitiesProvider.cs"
+             Link="Core\%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="..\Shared\PostgresLocator.cs" Link="Shared\PostgresLocator.cs" />
+    <Compile Include="..\Shared\MySqlLocator.cs" Link="Shared\MySqlLocator.cs" />
+    <Compile Include="..\Shared\MsSqlSupport.cs" Link="Shared\MsSqlSupport.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json"><CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory></None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CloudOrc.AikySpace.Sync.Tests" />
+  </ItemGroup>
+</Project>

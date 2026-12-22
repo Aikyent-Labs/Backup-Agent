@@ -40,7 +40,7 @@ public sealed class AgentStatusPipeServer(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        logger.LogInformation("Local status pipe listening on '{Pipe}'.", LocalStatusProtocol.PipeName);
+        logger.LogInformation("Local status pipe listening on '{Pipe}'.", Platform.AgentPlatform.StatusPipeName);
         while (!stoppingToken.IsCancellationRequested)
         {
             NamedPipeServerStream? server = null;
@@ -48,7 +48,7 @@ public sealed class AgentStatusPipeServer(
             {
                 server = OperatingSystem.IsWindows()
                     ? NamedPipeServerStreamAcl.Create(
-                        LocalStatusProtocol.PipeName,
+                        Platform.AgentPlatform.StatusPipeName,
                         PipeDirection.InOut,
                         maxNumberOfServerInstances: 4,
                         PipeTransmissionMode.Byte,
@@ -59,7 +59,7 @@ public sealed class AgentStatusPipeServer(
                     // Linux/macOS: a Unix domain socket only the service account (root) may open;
                     // the CLI (`sudo cloudorc-backup status`) runs as root too.
                     : new NamedPipeServerStream(
-                        LocalStatusProtocol.PipeName,
+                        Platform.AgentPlatform.StatusPipeName,
                         PipeDirection.InOut,
                         maxNumberOfServerInstances: 4,
                         PipeTransmissionMode.Byte,
@@ -167,7 +167,7 @@ public sealed class AgentStatusPipeServer(
             logger.LogDebug(ex, "Could not read backup state for the local status.");
         }
 
-        return LocalStatusBuilder.Build(new LocalStatusInputs(
+        var response = LocalStatusBuilder.Build(new LocalStatusInputs(
             store.TryLoad(),
             backendOptions.Value.Enabled,
             link.IsConnected,
@@ -191,6 +191,28 @@ public sealed class AgentStatusPipeServer(
             recent.Where(j => j.Kind == BackupJobKinds.LocalCopy && BackupJobStates.IsTerminal(j.State) && j.State != BackupJobStates.Cancelled)
                 .OrderByDescending(j => j.EndedAt).FirstOrDefault()),
             ok, error);
+
+        // An agent whose job is not backup (the AikySpace Sync PC agent) describes its own work instead.
+        if (response.ProtectionSummary is not null && services.GetService(typeof(ILocalStatusSummaryProvider)) is ILocalStatusSummaryProvider provider)
+        {
+            try
+            {
+                return CloneWithSummary(response, provider.Summary());
+            }
+            catch (Exception ex)
+            {
+                logger.LogDebug(ex, "Could not build the local status summary.");
+            }
+        }
+
+        return response;
+    }
+
+    private static LocalStatusResponse CloneWithSummary(LocalStatusResponse r, string? summary)
+    {
+        var json = JsonSerializer.SerializeToNode(r, ProtocolJson.Options)!.AsObject();
+        json["protectionSummary"] = summary;
+        return json.Deserialize<LocalStatusResponse>(ProtocolJson.Options)!;
     }
 
     [SupportedOSPlatform("windows")]

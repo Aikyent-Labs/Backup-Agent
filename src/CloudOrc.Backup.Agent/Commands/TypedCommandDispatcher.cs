@@ -38,6 +38,15 @@ public interface ITypedCommandHandler
 }
 
 /// <summary>
+/// Optional: a handler whose result can be large (e.g. a sync.estimate listing) gives the durable inbox a
+/// smaller version to keep for redelivery replays. The full result is still sent once.
+/// </summary>
+public interface IInboxResultCompactor
+{
+    TypedCommandAcceptance CompactForInbox(TypedCommandAcceptance acceptance);
+}
+
+/// <summary>
 /// Entry point for every typed command (§10: "typed, ... versioned, allow-listed, idempotent and
 /// audited; no arbitrary shell"). For each COMMAND it:
 /// 1. checks the type is allow-listed and the major command version is understood;
@@ -74,7 +83,9 @@ public sealed class TypedCommandDispatcher : ITypedCommandRouter
 
     public bool TryRoute(string json, string? commandType)
     {
-        if (!BackupCommandTypes.IsTyped(commandType))
+        // sync.* = AikySpace selective sync, handled only by the AikySpace Sync agent (aikyspace-sync); the
+        // Backup Agent has no sync handlers and answers CAPABILITY_NOT_AVAILABLE instead of ignoring them.
+        if (!BackupCommandTypes.IsTyped(commandType) && !global::CloudOrc.Agent.Contracts.Sync.SyncCommandTypes.IsSync(commandType))
         {
             return false;
         }
@@ -148,11 +159,12 @@ public sealed class TypedCommandDispatcher : ITypedCommandRouter
         Send(new CommandStatusMessage { CommandId = context.CommandId, CorrelationId = context.CorrelationId, Status = CommandStatus.Running });
 
         TypedCommandAcceptance acceptance;
+        ITypedCommandHandler? handler = null;
         if (!IsSupportedVersion(context.CommandVersion))
         {
             acceptance = Rejected("UNSUPPORTED_COMMAND_VERSION", $"commandVersion '{context.CommandVersion}' is not supported (expected 1.x).");
         }
-        else if (!_handlers.TryGetValue(context.CommandType, out var handler))
+        else if (!_handlers.TryGetValue(context.CommandType, out handler))
         {
             acceptance = Rejected("CAPABILITY_NOT_AVAILABLE", $"'{context.CommandType}' is not available on this agent build/configuration.");
         }
@@ -176,6 +188,15 @@ public sealed class TypedCommandDispatcher : ITypedCommandRouter
         var resultJson = SendResult(context, startedAt, acceptance);
         try
         {
+            if (handler is IInboxResultCompactor compactor)
+            {
+                var compact = compactor.CompactForInbox(acceptance);
+                if (!ReferenceEquals(compact, acceptance))
+                {
+                    resultJson = BuildResultJson(context, startedAt, compact);
+                }
+            }
+
             _inbox.Complete(context.CommandId, resultJson, _time.GetUtcNow());
         }
         catch (Exception ex)
@@ -193,6 +214,13 @@ public sealed class TypedCommandDispatcher : ITypedCommandRouter
 
     private string SendResult(TypedCommandContext context, DateTimeOffset startedAt, TypedCommandAcceptance acceptance)
     {
+        var json = BuildResultJson(context, startedAt, acceptance);
+        _outgoing.TryEnqueue(json);
+        return json;
+    }
+
+    private string BuildResultJson(TypedCommandContext context, DateTimeOffset startedAt, TypedCommandAcceptance acceptance)
+    {
         var completedAt = _time.GetUtcNow();
         var message = new CommandResultMessage
         {
@@ -206,9 +234,7 @@ public sealed class TypedCommandDispatcher : ITypedCommandRouter
             Error = acceptance.Accepted ? null : acceptance.Message
         };
 
-        var json = JsonSerializer.Serialize(message, ProtocolJson.Options);
-        _outgoing.TryEnqueue(json);
-        return json;
+        return JsonSerializer.Serialize(message, ProtocolJson.Options);
     }
 
     private void Send<T>(T message) => _outgoing.TryEnqueue(JsonSerializer.Serialize(message, ProtocolJson.Options));
