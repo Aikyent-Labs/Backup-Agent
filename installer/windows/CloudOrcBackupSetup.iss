@@ -14,7 +14,9 @@
 ;   CloudOrcBackupSetup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART   (upgrade of a connected computer)
 ;   CloudOrcBackupSetup.exe /VERYSILENT /TOKEN=ENR-...        (CloudOrc VPS zero-touch, used by the Server Agent)
 ;   CloudOrcBackupSetup.exe /VERYSILENT /COMPONENTS="agent"   (servers: no status icon)
-; Exit codes: 0 ok, 10/11 a service did not start, 21 installed and running but NOT activated
+; An older setup never replaces a newer installed version (exit code 30); /FORCEDOWNGRADE allows it on purpose.
+; The status icon and the services are closed and started again by setup; a cancelled setup starts them again too.
+; Exit codes: 0 ok, 10/11 a service did not start, 30 a newer version is installed, 21 installed and running but NOT activated
 ;             (wrong/expired/used token - activate later with "cloudorc-backup activate <TOKEN>").
 ;
 ; Installs two Windows services (LocalSystem, delayed automatic start so the boot is never slowed):
@@ -104,6 +106,8 @@ Root: HKLM; Subkey: "SOFTWARE\Classes\cloudorc-backup\shell\open\command"; Value
 var
   CodePage: TInputQueryWizardPage;
   ActivationProblem: String;
+  // What PrepareToInstall stopped, so an aborted setup puts it back.
+  StoppedAgent, StoppedWatchdog, ClosedTray: Boolean;
 
 procedure ExitProcess(uExitCode: UINT);
 external 'ExitProcess@kernel32.dll stdcall';
@@ -165,7 +169,7 @@ function IsServiceActive(ServiceName: String): Boolean;
 var
   ResultCode: Integer;
 begin
-  Result := Exec(ExpandConstant('{cmd}'), '/c sc.exe query "' + ServiceName + '" | find "STOPPED" >nul', '',
+  Result := Exec(ExpandConstant('{cmd}'), '/c sc.exe query "' + ServiceName + '" | ' + ExpandConstant('{sys}') + '\find.exe "STOPPED" >nul', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode <> 0);
 end;
 
@@ -208,7 +212,7 @@ function IsServiceRunning(ServiceName: String): Boolean;
 var
   ResultCode: Integer;
 begin
-  Result := Exec(ExpandConstant('{cmd}'), '/c sc.exe query "' + ServiceName + '" | find "RUNNING" >nul', '',
+  Result := Exec(ExpandConstant('{cmd}'), '/c sc.exe query "' + ServiceName + '" | ' + ExpandConstant('{sys}') + '\find.exe "RUNNING" >nul', '',
     SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
 end;
 
@@ -227,6 +231,147 @@ begin
     end;
     Sleep(1000);
   end;
+end;
+
+// The status icon, as the signed-in user (never in the invisible session of a SYSTEM install).
+procedure StartTrayIcon();
+var
+  ResultCode: Integer;
+  TrayExe: String;
+begin
+  TrayExe := ExpandConstant('{autopf}\CloudOrc\Backup\tray\CloudOrcBackupTray.exe');
+  if (CompareText(GetUserNameString(), 'SYSTEM') = 0) or not FileExists(TrayExe) then
+    Exit;
+  if not ExecAsOriginalUser(TrayExe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode) then
+    Log('The status icon could not be started: ' + SysErrorMessage(ResultCode));
+end;
+
+procedure CloseTrayIcon();
+var
+  ResultCode: Integer;
+begin
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM CloudOrcBackupTray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    and (ResultCode = 0) then
+    ClosedTray := True;
+end;
+
+// Last step before files are replaced: nothing of the Backup Agent may hold them open.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  CloseTrayIcon();
+  StoppedWatchdog := StoppedWatchdog or IsServiceRunning('{#WatchdogServiceName}');
+  StopServiceIfPresent('{#WatchdogServiceName}');
+  StoppedAgent := StoppedAgent or IsServiceRunning('{#AgentServiceName}');
+  StopServiceIfPresent('{#AgentServiceName}');
+end;
+
+// Setup was cancelled or failed after PrepareToInstall: the computer keeps its backup running.
+procedure DeinitializeSetup();
+begin
+  if StoppedAgent then
+    StartServiceAndVerify('{#AgentServiceName}');
+  if StoppedWatchdog then
+    StartServiceAndVerify('{#WatchdogServiceName}');
+  if ClosedTray then
+    StartTrayIcon();
+end;
+
+// ---- downgrade protection. Versions look like 1.2.3 or 0.1.0-beta.10.
+
+// Takes the text before the next Separator off S.
+function NextPart(var S: String; Separator: String): String;
+var
+  p: Integer;
+begin
+  p := Pos(Separator, S);
+  if p = 0 then
+  begin
+    Result := S;
+    S := '';
+  end
+  else
+  begin
+    Result := Copy(S, 1, p - 1);
+    S := Copy(S, p + 1, MaxInt);
+  end;
+end;
+
+// Compares dot-separated parts: numbers as numbers, anything else as text; a missing part is lower.
+function CompareParts(A, B: String): Integer;
+var
+  pa, pb: String;
+  na, nb: Integer;
+begin
+  Result := 0;
+  while (Result = 0) and ((A <> '') or (B <> '')) do
+  begin
+    pa := NextPart(A, '.');
+    pb := NextPart(B, '.');
+    na := StrToIntDef(pa, -1);
+    nb := StrToIntDef(pb, -1);
+    if (na >= 0) and (nb >= 0) then
+      Result := na - nb
+    else
+      Result := CompareText(pa, pb);
+  end;
+end;
+
+// < 0: A is older than B. A pre-release (-beta.1) is older than its release.
+function CompareVersions(A, B: String): Integer;
+var
+  fullA, fullB, coreA, coreB: String;
+begin
+  // Separate variables on purpose: "A := NextPart(A, ...)" loses the value in Pascal Script.
+  fullA := NextPart(A, '+');
+  fullB := NextPart(B, '+');
+  coreA := NextPart(fullA, '-');
+  coreB := NextPart(fullB, '-');
+  A := fullA;
+  B := fullB;
+  Result := CompareParts(coreA, coreB);
+  if Result <> 0 then
+    Exit;
+  if (A = '') and (B <> '') then
+    Result := 1
+  else if (A <> '') and (B = '') then
+    Result := -1
+  else
+    Result := CompareParts(A, B);
+end;
+
+// The VERSION file next to the program (also kept up to date by self-updates); '' = not installed / unknown.
+function InstalledVersion(): String;
+var
+  Content: AnsiString;
+begin
+  Result := '';
+  if FileExists(ExpandConstant('{autopf}\CloudOrc\Backup\bin\cloudorc-backup.exe'))
+    and LoadStringFromFile(ExpandConstant('{autopf}\CloudOrc\Backup\VERSION'), Content) then
+    Result := Trim(String(Content));
+end;
+
+function HasForceDowngrade(): Boolean;
+var
+  i: Integer;
+begin
+  Result := False;
+  for i := 1 to ParamCount do
+    if (CompareText(ParamStr(i), '/FORCEDOWNGRADE') = 0) or (CompareText(ParamStr(i), '--force-downgrade') = 0) then
+      Result := True;
+end;
+
+function InitializeSetup(): Boolean;
+var
+  installed: String;
+begin
+  Result := True;
+  installed := InstalledVersion();
+  if (installed = '') or (Copy('{#MyAppVersion}', 1, 5) = '0.0.0') or HasForceDowngrade() then
+    Exit;
+  if CompareVersions(installed, '{#MyAppVersion}') > 0 then
+    FailInstall('A newer CloudOrc Backup Agent (' + installed + ') is already installed on this computer. ' +
+      'This setup contains the older version {#MyAppVersion}. Nothing was changed.', 30);
 end;
 
 // Already connected to CloudOrc (enrolled before): an upgrade only replaces the program files.
@@ -251,6 +396,19 @@ begin
     Log('Exit code: ' + IntToStr(ResultCode));
 end;
 
+function UpdateText(): String;
+var
+  installed: String;
+begin
+  installed := InstalledVersion();
+  if installed = '' then
+    Result := 'Leave the token empty to install version {#MyAppVersion} and keep the connection.'
+  else if CompareVersions(installed, '{#MyAppVersion}') = 0 then
+    Result := 'Leave the token empty to repair version {#MyAppVersion}.'
+  else
+    Result := 'Leave the token empty to only update from ' + installed + ' to {#MyAppVersion}.';
+end;
+
 procedure InitializeWizard();
 begin
   // GUI flow: ONE field - the enrollment token from the portal's "Add device" page.
@@ -260,7 +418,7 @@ begin
   if IsAlreadyActivated() then
     CodePage := CreateInputQueryPage(wpSelectComponents,
       'This computer is already connected',
-      'This computer is already connected to CloudOrc. Leave the token empty to only update the Backup Agent.',
+      UpdateText(),
       'To connect it again (for example after it was removed in the portal), paste a new enrollment token ' +
       'from the CloudOrc portal (Backup > Add computer, or Backup > Download to PC). The token starts with CLB1.')
   else
@@ -372,6 +530,10 @@ begin
         ActivationProblem := 'Activation failed - the enrollment token may be wrong, expired or already used, or CloudOrc could not be reached.';
     end;
 
+    // From here the new version is started; there is nothing earlier to put back.
+    StoppedAgent := False;
+    StoppedWatchdog := False;
+    ClosedTray := False;
     InstallOrUpdateService('{#AgentServiceName}', 'CloudOrc Backup Agent',
       'Encrypted backup of this computer to CloudOrc. Managed from the CloudOrc portal.', agentExe);
     if not StartServiceAndVerify('{#AgentServiceName}') then
@@ -381,6 +543,9 @@ begin
       'Keeps the CloudOrc Backup Agent healthy.', watchdogExe);
     if not StartServiceAndVerify('{#WatchdogServiceName}') then
       FailInstall('The CloudOrc Backup Watchdog service did not start. See C:\ProgramData\CloudOrc\Backup\watchdog\logs.', 11);
+
+    if WizardIsComponentSelected('tray') then
+      StartTrayIcon();
 
     if ActivationProblem <> '' then
     begin
@@ -395,9 +560,13 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
 begin
   if CurUninstallStep = usUninstall then
   begin
+    // An open status icon would keep its files locked.
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM CloudOrcBackupTray.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     StopServiceIfPresent('{#WatchdogServiceName}');
     StopServiceIfPresent('{#AgentServiceName}');
     DeleteServiceIfPresent('{#WatchdogServiceName}');
